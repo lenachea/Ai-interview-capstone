@@ -4,7 +4,7 @@ import RadarChart from '../components/RadarChart'
 import ComparisonChart from '../components/ComparisonChart'
 import ScoreTrendChart from '../components/ScoreTrendChart'
 import styles from '../styles/ResultsDetail.module.css'
-import { getHistory, getRealtimeVideoUrl } from '../lib/api'
+import { getHistory, getVideoUrl } from '../lib/api'
 
 function AudioPlayer({ src }) {
   const audioRef  = useRef(null)
@@ -56,7 +56,7 @@ function AudioPlayer({ src }) {
         width: 28, height: 28, borderRadius: '50%', border: 'none',
         background: '#50eba0', color: '#fff', cursor: 'pointer',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        flexShrink: 0, fontSize: 10,
+        flexShrink: 0, fontSize: 11,
       }}>
         {playing ? '⏸' : '▶'}
       </button>
@@ -70,9 +70,110 @@ function AudioPlayer({ src }) {
           borderRadius: 2, transition: 'width 0.1s linear',
         }} />
       </div>
-      <span style={{ fontSize: 11, color: '#aaa', flexShrink: 0, minWidth: 36 }}>
+      <span style={{ fontSize: 12, color: '#aaa', flexShrink: 0, minWidth: 36 }}>
         {fmt(current)}
       </span>
+    </div>
+  )
+}
+
+function VideoWithTimeline({ src, markers, videoRef }) {
+  const [duration, setDuration] = useState(0)
+  const [current, setCurrent]   = useState(0)
+  const [playing, setPlaying]   = useState(false)
+
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+    const onTime  = () => setCurrent(el.currentTime)
+    const onMeta  = () => setDuration(el.duration || 0)
+    const onPlay  = () => setPlaying(true)
+    const onPause = () => setPlaying(false)
+    el.addEventListener('timeupdate', onTime)
+    el.addEventListener('loadedmetadata', onMeta)
+    el.addEventListener('play', onPlay)
+    el.addEventListener('pause', onPause)
+    return () => {
+      el.removeEventListener('timeupdate', onTime)
+      el.removeEventListener('loadedmetadata', onMeta)
+      el.removeEventListener('play', onPlay)
+      el.removeEventListener('pause', onPause)
+    }
+  }, [])
+
+  const seekTo = (t) => {
+    const el = videoRef.current
+    if (!el) return
+    el.currentTime = t
+    el.play()
+  }
+
+  const toggle = () => {
+    const el = videoRef.current
+    if (!el) return
+    if (playing) el.pause()
+    else         el.play()
+  }
+
+  const seekClick = (e) => {
+    if (!duration) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+    seekTo(ratio * duration)
+  }
+
+  const pct = duration ? (current / duration) * 100 : 0
+
+  return (
+    <div>
+      <video
+        ref={videoRef}
+        src={src}
+        controls
+        style={{ width: '100%', maxHeight: 480, borderRadius: 12, background: '#000', display: 'block' }}
+      />
+
+      {duration > 0 && markers.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+          <button onClick={toggle} style={{
+            width: 28, height: 28, borderRadius: '50%', border: 'none',
+            background: '#5BB8F5', color: '#fff', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            flexShrink: 0, fontSize: 11,
+          }}>
+            {playing ? '⏸' : '▶'}
+          </button>
+
+          <div
+            onClick={seekClick}
+            style={{
+              position: 'relative', flex: 1, height: 10, background: '#eee',
+              borderRadius: 5, cursor: 'pointer',
+            }}
+          >
+            <div style={{
+              position: 'absolute', left: 0, top: 0, bottom: 0,
+              width: `${pct}%`, background: '#5BB8F5', borderRadius: 5,
+            }} />
+            {markers.map((m, i) => (
+              <div
+                key={i}
+                onClick={(e) => { e.stopPropagation(); seekTo(m.t) }}
+                title={`${m.label} — ${formatTime(m.t)}`}
+                style={{
+                  position: 'absolute', left: `${(m.t / duration) * 100}%`, top: -3,
+                  width: 4, height: 16, background: m.color, borderRadius: 2,
+                  cursor: 'pointer', transform: 'translateX(-50%)',
+                }}
+              />
+            ))}
+          </div>
+
+          <span style={{ fontSize: 13, color: '#888', flexShrink: 0, minWidth: 90, textAlign: 'right' }}>
+            {formatTime(current)} / {formatTime(duration)}
+          </span>
+        </div>
+      )}
     </div>
   )
 }
@@ -193,33 +294,6 @@ function AudioClipCard({ timestamp, descs, jobId, startSec, endSec }) {
   )
 }
 
-function FrameInline({ jobId, t, label, onClose }) {
-  const src = jobId != null && t != null ? `/api/frame/${jobId}?t=${t.toFixed(2)}` : null
-
-  return (
-    <div style={{
-      marginBottom: 16, padding: 12, borderRadius: 12,
-      background: '#fafafa', border: '1px solid #eee',
-      display: 'flex', flexDirection: 'column', gap: 8,
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: '#333' }}>{label}</span>
-        <button
-          onClick={onClose}
-          style={{
-            border: 'none', background: '#eee', borderRadius: 6,
-            width: 22, height: 22, cursor: 'pointer', fontSize: 12, color: '#666',
-          }}
-        >
-          ✕
-        </button>
-      </div>
-
-      {src && <img src={src} alt={label} style={{ width: 420, maxWidth: '100%', borderRadius: 8, display: 'block' }} />}
-    </div>
-  )
-}
-
 const REFERENCE_LABELS = {
   expression: '표정',
   gaze: '시선',
@@ -258,7 +332,7 @@ function ReferenceComparison({ jobId, group, deductions }) {
       <button onClick={toggle} style={{
         padding: '8px 14px', borderRadius: 8, border: '1px solid #5BB8F5',
         background: open ? '#eaf4ff' : '#fff', color: '#2a7fc9', fontWeight: 700,
-        cursor: 'pointer', fontSize: 13,
+        cursor: 'pointer', fontSize: 14,
       }}>
         {open ? '개선 레퍼런스 닫기' : `${REFERENCE_LABELS[group]} 개선 레퍼런스 이미지 보기`}
       </button>
@@ -271,7 +345,7 @@ function ReferenceComparison({ jobId, group, deductions }) {
         }}>
           {problems.map((problem, index) => (
             <div key={problem.t}>
-              <p style={{ margin: '0 0 6px', fontSize: 12, color: '#f07070', fontWeight: 700 }}>
+              <p style={{ margin: '0 0 6px', fontSize: 13, color: '#f07070', fontWeight: 700 }}>
                 {problem.representative ? '대표 자세 장면' : '대표 문제 장면'} {index + 1} · {formatTime(problem.t)}
               </p>
               <img
@@ -282,20 +356,20 @@ function ReferenceComparison({ jobId, group, deductions }) {
             </div>
           ))}
           <div>
-            <p style={{ margin: '0 0 6px', fontSize: 12, color: '#3d9d70', fontWeight: 700 }}>
+            <p style={{ margin: '0 0 6px', fontSize: 13, color: '#3d9d70', fontWeight: 700 }}>
               개선 레퍼런스 <span style={{ color: '#aaa', fontWeight: 400 }}>AI 생성</span>
             </p>
             {imageState === 'loading' && (
               <div style={{
                 aspectRatio: '16 / 9', borderRadius: 8, background: '#eef7f2',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: '#6aa58a', fontSize: 12, textAlign: 'center', padding: 12,
+                color: '#6aa58a', fontSize: 13, textAlign: 'center', padding: 12,
               }}>
                 대표 문제 장면 {problems.length}개를 바탕으로<br />개선 이미지를 만드는 중입니다...
               </div>
             )}
             {imageState === 'error' && (
-              <div style={{ padding: 20, borderRadius: 8, background: '#fff5f5', color: '#f07070', fontSize: 12 }}>
+              <div style={{ padding: 20, borderRadius: 8, background: '#fff5f5', color: '#f07070', fontSize: 13 }}>
                 개선 이미지를 생성하지 못했습니다. 잠시 후 다시 열어주세요.
               </div>
             )}
@@ -315,16 +389,19 @@ function ReferenceComparison({ jobId, group, deductions }) {
 
 function EvidenceCard({ point, evidence, color = '#5BB8F5' }) {
   return (
-    <div style={{ borderLeft: `3px solid ${color}`, paddingLeft: 10, marginBottom: 8 }}>
-      <p className={styles.llmText} style={{ margin: 0, fontWeight: 600 }}>{point}</p>
-      {evidence && <p className={styles.llmText} style={{ margin: '2px 0 0', color: '#888', fontSize: 13 }}>{evidence}</p>}
+    <div style={{ marginBottom: 10 }}>
+      <p className={styles.llmText} style={{ margin: 0, fontWeight: 600, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <span style={{ width: 6, height: 6, borderRadius: '50%', background: color, marginTop: 7, flexShrink: 0 }} />
+        {point}
+      </p>
+      {evidence && <p className={styles.llmText} style={{ margin: '2px 0 0 14px', color: '#999', fontSize: 14 }}>{evidence}</p>}
     </div>
   )
 }
 
 function ReportState({ status, onRetry }) {
   if (status === 'loading' || status === 'idle') {
-    return <p className={styles.llmText} style={{ color: '#888' }}>측정된 면접 태도를 바탕으로 분석을 작성하고 있습니다...</p>
+    return <p className={styles.llmText} style={{ color: '#888' }}>측정된 면접 태도를 바탕으로 분석과 개선 레퍼런스 이미지를 만들고 있습니다. 1~2분 정도 걸릴 수 있습니다...</p>
   }
   if (status === 'error') {
     return (
@@ -337,67 +414,218 @@ function ReportState({ status, onRetry }) {
   return null
 }
 
-function QuestionAnalysis({ report, modality, color }) {
+function ModalityBlock({ color, analysis }) {
+  const hasContent = analysis?.summary || analysis?.strengths?.length > 0 || analysis?.improvements?.length > 0
+  if (!hasContent) return null
+  return (
+    <div>
+      {analysis.summary && <p className={styles.llmText} style={{ margin: 0 }}>{analysis.summary}</p>}
+      {analysis.strengths?.length > 0 && (
+        <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+          {analysis.strengths.map((item, i) => <li key={i} className={styles.llmText} style={{ color: '#3d8d68' }}>{item}</li>)}
+        </ul>
+      )}
+      {analysis.improvements?.length > 0 && (
+        <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+          {analysis.improvements.map((item, i) => <li key={i} className={styles.llmText} style={{ color: '#b27720' }}>{item}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function closestAnswer(answers, qStart) {
+  if (!answers.length) return null
+  return answers.reduce((best, ans) => {
+    const diff = Math.abs((ans.start ?? 0) - (qStart ?? 0))
+    return diff < best.diff ? { ans, diff } : best
+  }, { ans: answers[0], diff: Infinity }).ans
+}
+
+function ModalityOverview({ report }) {
+  const vision = report?.modality_analysis?.vision
+  const voice  = report?.modality_analysis?.voice
+  if (!vision && !voice) return null
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10, marginBottom: 18 }}>
+      {voice && (
+        <div className={styles.suggestionBox} style={{ borderLeftColor: '#50eba0', background: '#f0fff8' }}>
+          <p className={styles.subLabel} style={{ color: '#3d9d70' }}>평가된 음성 특징 분석</p>
+          <p className={styles.llmText}>{voice}</p>
+        </div>
+      )}
+      {vision && (
+        <div className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', background: '#f0f7ff' }}>
+          <p className={styles.subLabel} style={{ color: '#5BB8F5' }}>평가된 비전 특징 분석</p>
+          <p className={styles.llmText}>{vision}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function QuestionAnalysis({
+  report, jobId, onJumpToVideo,
+  expressionDeductions, gazeDeductions, postureDeductions,
+  fillers, stutters, pauses, answers, fallbackTranscript,
+}) {
   const questions = report?.per_question || []
   if (!questions.length) return null
+
   return (
-    <div style={{ marginTop: 18 }}>
-      <p className={styles.subLabel} style={{ color, fontSize: 15, marginBottom: 8 }}>질문별 정밀 분석</p>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <>
+      <ModalityOverview report={report} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {questions.map((question, index) => {
-          const analysis = question[modality] || {}
+          const qStart = question.start_sec ?? 0
+          const qEnd   = question.end_sec ?? Infinity
+          const inRange = (t) => t != null && t >= qStart && t <= qEnd
+
+          const qExpr    = expressionDeductions.filter(d => inRange(d.start))
+          const qGaze    = gazeDeductions.filter(d => inRange(d.start))
+          const qPosture = postureDeductions.filter(d => inRange(d.sec))
+          const qPostureForRef = qPosture.length > 0
+            ? qPosture
+            : Number.isFinite(qEnd) && qEnd > qStart
+              ? [qStart + (qEnd - qStart) / 3, qStart + (qEnd - qStart) * 2 / 3].map(sec => ({ sec, representative: true }))
+              : []
+
+          const qSpeechEvents = [
+            ...fillers.occurrences.filter(occ => inRange(occ.time)).map(occ => ({
+              timestamp: formatTime(occ.time),
+              desc:      `습관어 "${occ.word}" 감지`,
+              startSec:  Math.max(0, (occ.time ?? 0) - 0.5),
+              endSec:    (occ.time ?? 0) + 1.5,
+            })),
+            ...stutters.occurrences.filter(occ => inRange(occ.time)).map(occ => ({
+              timestamp: formatTime(occ.time),
+              desc:      `더듬음 "${occ.word}" 감지`,
+              startSec:  Math.max(0, (occ.time ?? 0) - 0.5),
+              endSec:    (occ.time ?? 0) + 1.5,
+            })),
+          ].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+
+          const qPauses = pauses.occurrences
+            .filter(occ => inRange(occ.start))
+            .map(occ => ({
+              t: occ.start,
+              timestamp: formatTime(occ.start),
+              desc: `긴 침묵 ${(occ.duration ?? (occ.end - occ.start)).toFixed(1)}초`,
+            }))
+
+          const qAnswer     = closestAnswer(answers, qStart)
+          const qSpm        = qAnswer?.language_analysis?.metrics?.speech_rate?.spm
+          const qSpmLabel   = qAnswer?.language_analysis?.metrics?.speech_rate?.label
+          const qTranscript = qAnswer?.language_analysis?.raw_data?.transcript
+            || (questions.length === 1 ? fallbackTranscript : '')
+
           return (
-            <div key={question.index ?? index} style={{ border: '1px solid #eee', borderRadius: 12, padding: 14 }}>
-              <p style={{ fontWeight: 700, color: '#333', margin: '0 0 4px' }}>Q{index + 1}. {question.question_label}</p>
-              <p style={{ fontSize: 12, color: '#aaa', margin: '0 0 8px' }}>
+            <div key={question.index ?? index} style={{ border: '1px solid #eee', borderRadius: 12, padding: 16 }}>
+              <p style={{ fontWeight: 700, color: '#333', fontSize: 19, margin: '0 0 4px' }}>Q{index + 1}. {question.question_label}</p>
+              <p style={{ fontSize: 13, color: '#aaa', margin: '0 0 14px' }}>
                 {formatTime(question.start_sec)} ~ {formatTime(question.end_sec)} 구간
               </p>
-              {analysis.summary && <p className={styles.llmText}>{analysis.summary}</p>}
-              {analysis.strengths?.length > 0 && (
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-                  {analysis.strengths.map((item, i) => <li key={i} className={styles.llmText} style={{ color: '#3d8d68' }}>{item}</li>)}
-                </ul>
-              )}
-              {analysis.improvements?.length > 0 && (
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-                  {analysis.improvements.map((item, i) => <li key={i} className={styles.llmText} style={{ color: '#b27720' }}>{item}</li>)}
-                </ul>
-              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                {/* 비전 분석 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: '#5BB8F5', margin: 0 }}>비전 분석</p>
+
+                  {(qExpr.length > 0 || qGaze.length > 0 || qPosture.length > 0) && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {qExpr.map((d, i) => (
+                        <span
+                          key={`e${i}`}
+                          onClick={() => onJumpToVideo(d.start)}
+                          style={{ padding: '4px 10px', borderRadius: 8, background: '#f5f5f5', border: '1px solid #e0e0e0', fontSize: 13, color: '#555', cursor: 'pointer' }}
+                        >
+                          <b style={{ color: '#50eba0' }}>{formatTime(d.start)}</b> 표정
+                        </span>
+                      ))}
+                      {qGaze.map((d, i) => (
+                        <span
+                          key={`g${i}`}
+                          onClick={() => onJumpToVideo(d.start)}
+                          style={{ padding: '4px 10px', borderRadius: 8, background: '#f5f5f5', border: '1px solid #e0e0e0', fontSize: 13, color: '#555', cursor: 'pointer' }}
+                        >
+                          <b style={{ color: '#5BB8F5' }}>{formatTime(d.start)}</b> 시선
+                        </span>
+                      ))}
+                      {qPosture.map((d, i) => (
+                        <span
+                          key={`p${i}`}
+                          onClick={() => onJumpToVideo(d.sec)}
+                          style={{ padding: '4px 10px', borderRadius: 8, background: '#fff5f5', border: '1px solid #f07070', fontSize: 13, color: '#555', cursor: 'pointer' }}
+                        >
+                          <b style={{ color: '#f07070' }}>{formatTime(d.sec)}</b> 구부정
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {qExpr.length > 0 && <ReferenceComparison jobId={jobId} group="expression" deductions={qExpr} />}
+                  {qGaze.length > 0 && <ReferenceComparison jobId={jobId} group="gaze" deductions={qGaze} />}
+                  {qPostureForRef.length > 0 && <ReferenceComparison jobId={jobId} group="posture" deductions={qPostureForRef} />}
+
+                  <ModalityBlock color="#5BB8F5" analysis={question.vision} />
+                </div>
+
+                {/* 음성 분석 */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: '#3d9d70', margin: 0 }}>음성 분석</p>
+
+                  {qSpm != null && (
+                    <div style={{ fontSize: 14, color: '#555' }}>
+                      발화 속도 <b>{Math.round(qSpm)} spm</b>{qSpmLabel ? ` (${qSpmLabel})` : ''}
+                    </div>
+                  )}
+
+                  {qTranscript && (
+                    <p className={styles.llmText} style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, margin: 0, color: '#666' }}>
+                      {qTranscript}
+                    </p>
+                  )}
+
+                  {qSpeechEvents.length > 0 && (
+                    <div className={styles.clips}>
+                      {groupSpeechEvents(qSpeechEvents).map((g, i) => (
+                        <AudioClipCard
+                          key={i}
+                          timestamp={g.timestamp}
+                          descs={g.descs}
+                          jobId={jobId}
+                          startSec={Math.max(0, (g.startSec ?? 0) - 0.5)}
+                          endSec={(g.endSec ?? 0) + 1.5}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {qPauses.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {qPauses.map((d, i) => (
+                        <span
+                          key={i}
+                          onClick={() => onJumpToVideo(d.t)}
+                          style={{
+                            padding: '4px 10px', borderRadius: 8, background: '#f5f5f5',
+                            border: '1px solid #e0e0e0', fontSize: 13, color: '#555', cursor: 'pointer',
+                          }}
+                        >
+                          <b style={{ color: '#f5b942' }}>{d.timestamp}</b> {d.desc}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <ModalityBlock color="#3d9d70" analysis={question.voice} />
+                </div>
+              </div>
             </div>
           )
         })}
       </div>
-    </div>
-  )
-}
-
-function VisionDeepAnalysis({ report }) {
-  const overview = report?.modality_analysis?.vision
-  return (
-    <div style={{ marginTop: 18 }}>
-      {overview && (
-        <div className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', background: '#f0f7ff' }}>
-          <p className={styles.subLabel} style={{ color: '#5BB8F5' }}>평가된 비전 특징 분석</p>
-          <p className={styles.llmText}>{overview}</p>
-        </div>
-      )}
-      <QuestionAnalysis report={report} modality="vision" color="#5BB8F5" />
-    </div>
-  )
-}
-
-function VoiceDeepAnalysis({ report }) {
-  const overview = report?.modality_analysis?.voice
-  return (
-    <div style={{ marginTop: 18 }}>
-      {overview && (
-        <div className={styles.suggestionBox} style={{ borderLeftColor: '#50eba0', background: '#f0fff8' }}>
-          <p className={styles.subLabel} style={{ color: '#3d9d70' }}>평가된 음성 특징 분석</p>
-          <p className={styles.llmText}>{overview}</p>
-        </div>
-      )}
-      <QuestionAnalysis report={report} modality="voice" color="#3d9d70" />
-    </div>
+    </>
   )
 }
 
@@ -474,6 +702,13 @@ function InterviewComparison({ current, previous, diff }) {
   )
 }
 
+const REPORT_CARD_STYLE = {
+  background: '#fafafa',
+  border: '1px solid #ececec',
+  borderRadius: 14,
+  padding: '16px 18px',
+}
+
 function OverallReportView({ report }) {
   const summary = report.executive_summary || {}
   const patterns = report.behavior_pattern_analysis || {}
@@ -482,23 +717,27 @@ function OverallReportView({ report }) {
   const plan = report.training_plan || []
   const competencyRows = [
     ['비전 분석', competency.vision, '#5BB8F5'],
-    ['음성 분석', competency.voice, '#50eba0'],
+    ['음성 분석', competency.voice, '#3d9d70'],
   ]
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
       <div>
-        <p className={styles.subLabel} style={{ color: '#5BB8F5', fontSize: 15 }}>종합 면접 진단</p>
-        <div className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', background: '#f0f7ff', marginTop: 8 }}>
-          <p className={styles.llmText}>{summary.overall_evaluation}</p>
-          {summary.priority_area && <p className={styles.llmText} style={{ marginTop: 8 }}><b>가장 먼저 바꿀 점</b> — {summary.priority_area}</p>}
+        <p style={{ fontSize: 17, fontWeight: 700, color: '#333', margin: '0 0 10px' }}>종합 면접 진단</p>
+        <div style={REPORT_CARD_STYLE}>
+          <p className={styles.llmText} style={{ margin: 0 }}>{summary.overall_evaluation}</p>
+          {summary.priority_area && (
+            <p className={styles.llmText} style={{ margin: '10px 0 0' }}>
+              <b style={{ color: '#333' }}>가장 먼저 바꿀 점</b> — {summary.priority_area}
+            </p>
+          )}
         </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10 }}>
-          <div style={{ flex: '1 1 260px', background: '#f0fff8', borderRadius: 10, padding: 12 }}>
-            <p className={styles.subLabel} style={{ color: '#3d9d70' }}>핵심 강점</p>
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 14 }}>
+          <div style={{ flex: '1 1 260px', ...REPORT_CARD_STYLE }}>
+            <p style={{ fontSize: 14, fontWeight: 700, color: '#3d9d70', margin: '0 0 10px' }}>핵심 강점</p>
             {(summary.key_strengths || []).map((item, i) => <EvidenceCard key={i} {...item} color="#50eba0" />)}
           </div>
-          <div style={{ flex: '1 1 260px', background: '#fff5f5', borderRadius: 10, padding: 12 }}>
-            <p className={styles.subLabel} style={{ color: '#f07070' }}>우선 보완점</p>
+          <div style={{ flex: '1 1 260px', ...REPORT_CARD_STYLE }}>
+            <p style={{ fontSize: 14, fontWeight: 700, color: '#d97a7a', margin: '0 0 10px' }}>우선 보완점</p>
             {(summary.key_weaknesses || []).map((item, i) => <EvidenceCard key={i} {...item} color="#f07070" />)}
           </div>
         </div>
@@ -506,53 +745,61 @@ function OverallReportView({ report }) {
 
       {(patterns.patterns?.length > 0 || patterns.note) && (
         <div>
-          <p className={styles.subLabel} style={{ color: '#5BB8F5', fontSize: 15 }}>면접 행동 패턴 종합 진단</p>
-          {(patterns.patterns || []).map((pattern, i) => (
-            <div key={i} className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', marginTop: 8 }}>
-              <p className={styles.llmText} style={{ fontWeight: 600 }}>{pattern.observation}</p>
-              {pattern.evidence && <p className={styles.llmText} style={{ color: '#777', fontSize: 13 }}>근거: {pattern.evidence}</p>}
-              {pattern.coaching && <p className={styles.llmText} style={{ marginTop: 4 }}>{pattern.coaching}</p>}
-            </div>
-          ))}
-          {patterns.note && <p className={styles.llmText} style={{ color: '#888', marginTop: 8 }}>{patterns.note}</p>}
+          <p style={{ fontSize: 17, fontWeight: 700, color: '#333', margin: '0 0 10px' }}>면접 행동 패턴 종합 진단</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {(patterns.patterns || []).map((pattern, i) => (
+              <div key={i} style={REPORT_CARD_STYLE}>
+                <p className={styles.llmText} style={{ margin: 0, fontWeight: 600 }}>{pattern.observation}</p>
+                {pattern.evidence && <p className={styles.llmText} style={{ margin: '6px 0 0', color: '#999', fontSize: 14 }}>근거: {pattern.evidence}</p>}
+                {pattern.coaching && <p className={styles.llmText} style={{ margin: '6px 0 0' }}>{pattern.coaching}</p>}
+              </div>
+            ))}
+          </div>
+          {patterns.note && <p className={styles.llmText} style={{ color: '#999', marginTop: 10 }}>{patterns.note}</p>}
         </div>
       )}
 
       <div>
-        <p className={styles.subLabel} style={{ color: '#5BB8F5', fontSize: 15 }}>역량별 심층 평가</p>
-        {competencyRows.map(([label, text, color]) => text && (
-          <div key={label} className={styles.suggestionBox} style={{ borderLeftColor: color, marginTop: 8 }}>
-            <p className={styles.subLabel} style={{ color }}>{label}</p>
-            <p className={styles.llmText}>{text}</p>
-          </div>
-        ))}
+        <p style={{ fontSize: 17, fontWeight: 700, color: '#333', margin: '0 0 10px' }}>역량별 심층 평가</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {competencyRows.map(([label, text, color]) => text && (
+            <div key={label} style={REPORT_CARD_STYLE}>
+              <p style={{ fontSize: 14, fontWeight: 700, color, margin: '0 0 6px' }}>{label}</p>
+              <p className={styles.llmText} style={{ margin: 0 }}>{text}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       {priorities.length > 0 && (
         <div>
-          <p className={styles.subLabel} style={{ color: '#f5b942', fontSize: 15 }}>핵심 개선 과제</p>
-          {priorities.map((item, i) => (
-            <div key={i} className={styles.suggestionBox} style={{ borderLeftColor: '#f5b942', background: '#fffdf5', marginTop: 8 }}>
-              <p className={styles.subLabel} style={{ color: '#b27720' }}>{i + 1}. {item.title}</p>
-              {item.rationale && <p className={styles.llmText}>{item.rationale}</p>}
-              {item.action && <p className={styles.llmText}><b>실행 방법</b> — {item.action}</p>}
-              {item.success_criteria && <p className={styles.llmText} style={{ color: '#3d9d70' }}><b>확인 기준</b> — {item.success_criteria}</p>}
-            </div>
-          ))}
+          <p style={{ fontSize: 17, fontWeight: 700, color: '#333', margin: '0 0 10px' }}>핵심 개선 과제</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {priorities.map((item, i) => (
+              <div key={i} style={REPORT_CARD_STYLE}>
+                <p style={{ fontSize: 15, fontWeight: 700, color: '#333', margin: '0 0 6px' }}>{i + 1}. {item.title}</p>
+                {item.rationale && <p className={styles.llmText} style={{ margin: 0 }}>{item.rationale}</p>}
+                {item.action && <p className={styles.llmText} style={{ margin: '6px 0 0' }}><b>실행 방법</b> — {item.action}</p>}
+                {item.success_criteria && <p className={styles.llmText} style={{ margin: '6px 0 0', color: '#3d9d70' }}><b>확인 기준</b> — {item.success_criteria}</p>}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {plan.length > 0 && (
         <div>
-          <p className={styles.subLabel} style={{ color: '#3d9d70', fontSize: 15 }}>개인 맞춤형 면접 훈련 계획</p>
-          {plan.map((item, i) => (
-            <div key={i} className={styles.suggestionBox} style={{ borderLeftColor: '#50eba0', background: '#f0fff8', marginTop: 8 }}>
-              <p className={styles.subLabel} style={{ color: '#3d9d70' }}>{item.goal}</p>
-              <p className={styles.llmText}>{item.method}</p>
-              {item.frequency && <p className={styles.llmText} style={{ color: '#777' }}>주기: {item.frequency}</p>}
-              {item.check_criteria && <p className={styles.llmText} style={{ color: '#777' }}>확인 기준: {item.check_criteria}</p>}
-            </div>
-          ))}
+          <p style={{ fontSize: 17, fontWeight: 700, color: '#333', margin: '0 0 10px' }}>개인 맞춤형 면접 훈련 계획</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {plan.map((item, i) => (
+              <div key={i} style={REPORT_CARD_STYLE}>
+                <p style={{ fontSize: 15, fontWeight: 700, color: '#333', margin: '0 0 6px' }}>{item.goal}</p>
+                <p className={styles.llmText} style={{ margin: 0 }}>{item.method}</p>
+                {item.frequency && <p className={styles.llmText} style={{ margin: '6px 0 0', color: '#999' }}>주기: {item.frequency}</p>}
+                {item.check_criteria && <p className={styles.llmText} style={{ margin: '4px 0 0', color: '#999' }}>확인 기준: {item.check_criteria}</p>}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -581,10 +828,18 @@ export default function ResultsDetail() {
   const navigate    = useNavigate()
   const location    = useLocation()
   const compareData = location.state?.compareData || null
-  const [frameModal, setFrameModal] = useState(null)   // { t, label } — 비전 타임라인 클릭 시 프레임 이미지
+  const videoRef        = useRef(null)
+  const videoSectionRef = useRef(null)
+
+  function jumpToVideoTime(t) {
+    videoSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const el = videoRef.current
+    if (!el) return
+    el.currentTime = t
+    el.play()
+  }
 
   const jobId              = compareData?.current?.job_id || null
-  const videotype          = compareData?.current?.videotype || null
   const scores             = compareData?.current?.scores || {}
   const previousResult     = compareData?.previous || null
   const scoreDiff          = compareData?.diff || {}
@@ -651,28 +906,7 @@ export default function ResultsDetail() {
   const gazeDeductions  = nv.gaze_deductions || []
   const expressionDeductions = nv.expression_deductions || []
   const postureDeductions = nv.posture_deductions || []
-  const rawFeatures     = nv.raw_features || {}
   const hasNvData       = nvStatus === 'success' || nvStatus === 'partial'
-  const answerEnd       = Math.max(0, ...answers.map(answer => Number(answer.end) || 0))
-  const videoDuration   = Math.max(answerEnd, Number(raw.total_duration_sec) || 0)
-  const postureReferenceDeductions = postureDeductions.length > 0
-    ? postureDeductions
-    : videoDuration > 0
-      ? [videoDuration / 3, videoDuration * 2 / 3].map(sec => ({ sec, representative: true }))
-      : []
-
-  // 자세 부위별 이슈율 중 가장 두드러진 것부터 (구부정/거북목/어깨기울기/고개기울기/몸통회전)
-  const POSTURE_PARTS = [
-    { key: 'drop',      label: '구부정(머리 처짐)' },
-    { key: 'forward',   label: '거북목(고개 전방 돌출)' },
-    { key: 'shoulder',  label: '어깨 기울어짐' },
-    { key: 'head_tilt', label: '고개 좌우 기울어짐' },
-    { key: 'rotation',  label: '몸통 회전' },
-  ]
-  const postureIssues = POSTURE_PARTS
-    .map(p => ({ ...p, rate: rawFeatures[`posture_${p.key}_issue_rate`] }))
-    .filter(p => p.rate != null && p.rate > 0)
-    .sort((a, b) => b.rate - a.rate)
 
   const radarValues  = SCORE_LABELS.map(({ key }) => scores[key] ?? 0)
   const validScores  = SCORE_LABELS.map(({ key }) => scores[key]).filter(v => v != null)
@@ -686,58 +920,18 @@ export default function ResultsDetail() {
   const fillers    = metrics.filler_word     || { count: 0, occurrences: [] }
   const stutters   = metrics.stuttering      || { count: 0, occurrences: [] }
   const pauses     = metrics.long_pauses     || { count: 0, occurrences: [] }
-  const volume     = metrics.volume_stability || {}
-
-  // 습관어 집계 (단어별 횟수)
-  const fillerMap = {}
-  for (const occ of fillers.occurrences) {
-    const w = occ.word || ''
-    fillerMap[w] = (fillerMap[w] || 0) + 1
-  }
-  const fillerWords = Object.entries(fillerMap)
-    .sort((a, b) => b[1] - a[1])
-    .map(([word, count]) => ({ word, count }))
-
-  // 습관어·더듬음 감점 구간 (최대 8개, 시간순)
-  const speechDeductions = [
-    ...fillers.occurrences.map(occ => ({
-      timestamp: formatTime(occ.time),
-      desc:      `습관어 "${occ.word}" 감지`,
-      startSec:  Math.max(0, (occ.time ?? 0) - 0.5),
-      endSec:    (occ.time ?? 0) + 1.5,
-    })),
-    ...stutters.occurrences.map(occ => ({
-      timestamp: formatTime(occ.time),
-      desc:      `더듬음 "${occ.word}" 감지`,
-      startSec:  Math.max(0, (occ.time ?? 0) - 0.5),
-      endSec:    (occ.time ?? 0) + 1.5,
-    })),
-  ].sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(0, 8)
-
-  // 긴 침묵 감점 구간 (최대 5개)
-  const pauseDeductions = pauses.occurrences.slice(0, 5).map(occ => ({
-    timestamp: formatTime(occ.start),
-    desc:      `긴 침묵 ${(occ.duration ?? (occ.end - occ.start)).toFixed(1)}초`,
-    startSec:  Math.max(0, (occ.start ?? 0) - 0.3),
-    endSec:    (occ.end ?? occ.start + 2) + 0.3,
-  }))
 
   const hasLangData = lang.status === 'success'
 
-  // ── 항목별 교정 제안 ──────────────────────────────────────────────────────
-  const spmVal = speechRate.spm
-  const speechRateSuggestions = []
-  if (spmVal != null && spmVal > 350)  speechRateSuggestions.push(`발화 속도가 빠릅니다 (${Math.round(spmVal)} spm). 의도적으로 천천히 말하는 연습을 해보세요.`)
-  if (spmVal != null && spmVal < 270)  speechRateSuggestions.push(`발화 속도가 느립니다 (${Math.round(spmVal)} spm). 답변을 미리 준비해 자신감 있게 말해보세요.`)
-  if (pauses.count > 2)                speechRateSuggestions.push(`긴 침묵이 ${pauses.count}회 감지되었습니다. 답변 구조화 후 핵심부터 말하는 연습이 도움됩니다.`)
-  if (!speechRateSuggestions.length)   speechRateSuggestions.push('발화 속도와 흐름이 안정적입니다.')
-
-  const stabilitySuggestions = []
-  if (fillers.count > 3)               stabilitySuggestions.push(`습관어가 ${fillers.count}회 사용되었습니다. 말하기 전 짧은 침묵(1~2초)으로 대체해보세요.`)
-  if (stutters.count > 0)              stabilitySuggestions.push(`더듬음이 ${stutters.count}회 감지되었습니다. 천천히, 자신감 있게 말하는 연습이 도움이 됩니다.`)
-  if (volume.is_loud_enough === false)  stabilitySuggestions.push('음량이 너무 작습니다. 면접관이 잘 들을 수 있도록 목소리를 키워보세요.')
-  if (volume.is_stable === false)       stabilitySuggestions.push('음량이 불안정합니다. 일정한 호흡으로 말하는 연습을 해보세요.')
-  if (!stabilitySuggestions.length)    stabilitySuggestions.push('습관어·더듬음·음량 모두 안정적입니다.')
+  // ── 영상 타임라인에 표시할 문제 구간 마커 ──────────────────────────────────
+  const videoMarkers = [
+    ...expressionDeductions.map(d => ({ t: d.start, color: '#50eba0', label: '표정' })),
+    ...gazeDeductions.map(d => ({ t: d.start, color: '#5BB8F5', label: '시선 이탈' })),
+    ...postureDeductions.map(d => ({ t: d.sec, color: '#f07070', label: '구부정' })),
+    ...fillers.occurrences.map(occ => ({ t: occ.time, color: '#f5b942', label: `습관어 "${occ.word}"` })),
+    ...stutters.occurrences.map(occ => ({ t: occ.time, color: '#b27720', label: `더듬음 "${occ.word}"` })),
+    ...pauses.occurrences.map(occ => ({ t: occ.start, color: '#aaa', label: '긴 침묵' })),
+  ].filter(m => m.t != null)
 
   return (
     <div className={styles.pageLayout}>
@@ -796,408 +990,100 @@ export default function ResultsDetail() {
       <main className={styles.rightPanel}>
         <h2 className={styles.rightTitle}>상세 분석 결과</h2>
 
-        {/* ── 영상 보기 (실시간/실전연습 세션만) ── */}
-        {videotype && jobId && (
-          <section className={styles.section}>
-            <h3 className={styles.sectionTitle}>
-              <span className={styles.sectionDot} style={{ background: '#5BB8F5' }} />
-              영상 보기
-            </h3>
-            <video
-              controls
-              src={getRealtimeVideoUrl(jobId)}
-              style={{ width: '100%', maxHeight: 480, borderRadius: 12, background: '#000' }}
-            />
-          </section>
-        )}
-
-        {/* ── 비전 분석: 표정·자세·시선 (음성 분석과 동일하게 한 섹션으로) ── */}
+        {/* ── 비전 분석 · 음성 분석 점수 요약 ── */}
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>
             <span className={styles.sectionDot} style={{ background: '#50eba0' }} />
             비전 분석
           </h3>
           {!hasNvData ? (
-            <div style={{ padding: '24px 0', textAlign: 'center', color: '#aaa', fontSize: 14,
+            <div style={{ padding: '24px 0', textAlign: 'center', color: '#aaa', fontSize: 15,
               border: '1.5px dashed #e0e0e0', borderRadius: 12 }}>
               비전 분석 데이터가 없습니다
             </div>
           ) : (
-            <>
-              {/* 요약 수치 */}
-              <div className={styles.statsRow}>
-                {[
-                  { label: '표정 안정성 점수', val: scores['표정안정성'] != null ? `${scores['표정안정성']}점` : '—' },
-                  { label: '긍정 표정 비율',   val: exprSummary.positive_ratio != null ? `${Math.round(exprSummary.positive_ratio * 100)}%` : '—', color: '#50eba0' },
-                  { label: '시선 처리 점수',  val: scores['시선처리'] != null ? `${scores['시선처리']}점` : '—' },
-                  { label: '정면 시선 비율',  val: gazeSummary.gaze_ratio != null ? `${Math.round(gazeSummary.gaze_ratio * 100)}%` : '—', color: '#5BB8F5' },
-                  { label: '자세 안정성 점수', val: scores['자세안정성'] != null ? `${scores['자세안정성']}점` : '—' },
-                  { label: '구부정 횟수',      val: postureSummary.slouch_count != null ? `${postureSummary.slouch_count}회` : '—',
-                    color: postureSummary.slouch_count > 5 ? '#f07070' : undefined },
-                  { label: '구부정 비율',      val: postureSummary.slouch_ratio != null ? `${Math.round(postureSummary.slouch_ratio * 100)}%` : '—' },
-                ].map(s => (
-                  <div className={styles.statCard} key={s.label}>
-                    <span className={styles.statLabel}>{s.label}</span>
-                    <span className={styles.statValue} style={s.color ? { color: s.color } : {}}>{s.val}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* 표정이 흔들린 구간 — 재확인용 */}
-              {expressionDeductions.length > 0 && (
-                <div className={styles.deductionList} style={{ marginBottom: 16 }}>
-                  <p className={styles.subLabel}>표정이 흔들린 구간 (다시보기)</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {expressionDeductions.slice(0, 8).map((d, i) => (
-                      <div
-                        key={i}
-                        onClick={() => setFrameModal({ group: 'expression', t: d.start, label: `${formatTime(d.start)} — 문제구간 ${i + 1}` })}
-                        style={{
-                          padding: '6px 12px', borderRadius: 8,
-                          background: '#f5f5f5', border: '1px solid #e0e0e0',
-                          fontSize: 13, color: '#555', cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ fontWeight: 700, color: '#50eba0', marginRight: 6 }}>
-                          {formatTime(d.start)}
-                        </span>
-                        문제구간 {i + 1}
-                      </div>
-                    ))}
-                  </div>
+            <div className={styles.statsRow}>
+              {[
+                { label: '표정 안정성 점수', val: scores['표정안정성'] != null ? `${scores['표정안정성']}점` : '—' },
+                { label: '긍정 표정 비율',   val: exprSummary.positive_ratio != null ? `${Math.round(exprSummary.positive_ratio * 100)}%` : '—', color: '#50eba0' },
+                { label: '시선 처리 점수',  val: scores['시선처리'] != null ? `${scores['시선처리']}점` : '—' },
+                { label: '정면 시선 비율',  val: gazeSummary.gaze_ratio != null ? `${Math.round(gazeSummary.gaze_ratio * 100)}%` : '—', color: '#5BB8F5' },
+                { label: '자세 안정성 점수', val: scores['자세안정성'] != null ? `${scores['자세안정성']}점` : '—' },
+                { label: '구부정 횟수',      val: postureSummary.slouch_count != null ? `${postureSummary.slouch_count}회` : '—',
+                  color: postureSummary.slouch_count > 5 ? '#f07070' : undefined },
+                { label: '구부정 비율',      val: postureSummary.slouch_ratio != null ? `${Math.round(postureSummary.slouch_ratio * 100)}%` : '—' },
+              ].map(s => (
+                <div className={styles.statCard} key={s.label}>
+                  <span className={styles.statLabel}>{s.label}</span>
+                  <span className={styles.statValue} style={s.color ? { color: s.color } : {}}>{s.val}</span>
                 </div>
-              )}
-              {frameModal?.group === 'expression' && (
-                <FrameInline key={`${frameModal.group}-${frameModal.t}`} jobId={jobId} t={frameModal.t} label={frameModal.label} group={frameModal.group} onClose={() => setFrameModal(null)} />
-              )}
-              <ReferenceComparison jobId={jobId} group="expression" deductions={expressionDeductions} />
-
-              {/* 시선 방향 분포 */}
-              {gazeSummary.direction_ratios && (
-                <div style={{ marginBottom: 16 }}>
-                  <p className={styles.subLabel}>시선 방향 분포</p>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {[
-                      { key: 'center', label: '정면', color: '#50eba0' },
-                      { key: 'left',   label: '좌',   color: '#5BB8F5' },
-                      { key: 'right',  label: '우',   color: '#5BB8F5' },
-                      { key: 'up',     label: '위',   color: '#f5b942' },
-                      { key: 'down',   label: '아래', color: '#aaa' },
-                      { key: 'blink',  label: '깜빡임', color: '#ccc' },
-                    ].map(({ key, label, color }) => {
-                      const ratio = key === 'center'
-                        ? gazeSummary.gaze_ratio
-                        : gazeSummary.direction_ratios[key]
-                      if (!ratio) return null
-                      return (
-                        <div key={key} style={{
-                          padding: '6px 12px', borderRadius: 8,
-                          background: color + '22', border: `1px solid ${color}`,
-                          fontSize: 13,
-                        }}>
-                          <span style={{ color: '#666' }}>{label}</span>
-                          <span style={{ color, fontWeight: 700, marginLeft: 6 }}>
-                            {Math.round(ratio * 100)}%
-                          </span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 시선 이탈 구간 */}
-              {gazeDeductions.length > 0 && (
-                <div className={styles.deductionList} style={{ marginBottom: 16 }}>
-                  <p className={styles.subLabel}>시선 이탈 구간</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {gazeDeductions.slice(0, 8).map((d, i) => (
-                      <div
-                        key={i}
-                        onClick={() => setFrameModal({ group: 'gaze', t: d.start, label: `${formatTime(d.start)} — 이탈구간 ${i + 1}` })}
-                        style={{
-                          padding: '6px 12px', borderRadius: 8,
-                          background: '#f5f5f5', border: '1px solid #e0e0e0',
-                          fontSize: 13, color: '#555', cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ fontWeight: 700, color: '#5BB8F5', marginRight: 6 }}>
-                          {formatTime(d.start)}
-                        </span>
-                        이탈구간 {i + 1}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {frameModal?.group === 'gaze' && (
-                <FrameInline key={`${frameModal.group}-${frameModal.t}`} jobId={jobId} t={frameModal.t} label={frameModal.label} group={frameModal.group} onClose={() => setFrameModal(null)} />
-              )}
-              <ReferenceComparison jobId={jobId} group="gaze" deductions={gazeDeductions} />
-
-              {/* 구부정 구간 */}
-              {postureDeductions.length > 0 && (
-                <div className={styles.deductionList} style={{ marginBottom: 16 }}>
-                  <p className={styles.subLabel}>구부정 감지 구간</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {postureDeductions.slice(0, 8).map((d, i) => (
-                      <div
-                        key={i}
-                        onClick={() => setFrameModal({ group: 'posture', t: d.sec, label: `${formatTime(d.sec)} — 구부정 (신뢰도 ${Math.round(d.confidence * 100)}%)` })}
-                        style={{
-                          padding: '6px 12px', borderRadius: 8,
-                          background: '#fff5f5', border: '1px solid #f07070',
-                          fontSize: 13, color: '#555', cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ fontWeight: 700, color: '#f07070', marginRight: 6 }}>
-                          {formatTime(d.sec)}
-                        </span>
-                        구부정 (신뢰도 {Math.round(d.confidence * 100)}%)
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {frameModal?.group === 'posture' && (
-                <FrameInline key={`${frameModal.group}-${frameModal.t}`} jobId={jobId} t={frameModal.t} label={frameModal.label} group={frameModal.group} onClose={() => setFrameModal(null)} />
-              )}
-              <ReferenceComparison jobId={jobId} group="posture" deductions={postureReferenceDeductions} />
-
-              {/* 감지된 시선·표정·자세 특징만 근거로 한 분석 */}
-              {deepStatus === 'ready' && deepReport
-                ? <VisionDeepAnalysis report={deepReport} />
-                : <div style={{ margin: '18px 0' }}><ReportState status={deepStatus} onRetry={loadDeepReport} /></div>
-              }
-
-              {/* 피드백 */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {exprSummary.feedback && (
-                  <div className={styles.suggestionBox} style={{ borderLeftColor: '#50eba0', background: '#f0fff8' }}>
-                    <p className={styles.subLabel} style={{ color: '#50eba0' }}>표정 피드백</p>
-                    <p className={styles.llmText}>{exprSummary.feedback}</p>
-                  </div>
-                )}
-                {gazeSummary.feedback && (
-                  <div className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', background: '#f0f7ff' }}>
-                    <p className={styles.subLabel} style={{ color: '#5BB8F5' }}>시선 피드백</p>
-                    <p className={styles.llmText}>{gazeSummary.feedback}</p>
-                  </div>
-                )}
-                {postureSummary.feedback && (
-                  <div className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', background: '#f0f7ff' }}>
-                    <p className={styles.subLabel} style={{ color: '#5BB8F5' }}>자세 피드백</p>
-                    <p className={styles.llmText}>{postureSummary.feedback}</p>
-                    {postureIssues.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
-                        {postureIssues.slice(0, 3).map(p => (
-                          <div key={p.key} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ width: 140, fontSize: 12, color: '#666', flexShrink: 0 }}>{p.label}</span>
-                            <div style={{ flex: 1, height: 8, background: '#e6f0fb', borderRadius: 4 }}>
-                              <div style={{ width: `${Math.round(p.rate * 100)}%`, height: '100%', background: '#5BB8F5', borderRadius: 4 }} />
-                            </div>
-                            <span style={{ width: 36, fontSize: 12, color: '#888', textAlign: 'right' }}>
-                              {Math.round(p.rate * 100)}%
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
+              ))}
+            </div>
           )}
-        </section>
 
-        {/* ── 음성 분석 ── */}
-        <section className={styles.section}>
-          <h3 className={styles.sectionTitle}>
+          <h3 className={styles.sectionTitle} style={{ marginTop: 20 }}>
             <span className={styles.sectionDot} style={{ background: '#50eba0' }} />
             음성 분석
           </h3>
-
           {!hasLangData ? (
-            <div style={{ padding: '24px 0', textAlign: 'center', color: '#aaa', fontSize: 14 }}>
+            <div style={{ padding: '24px 0', textAlign: 'center', color: '#aaa', fontSize: 15 }}>
               음성 분석 데이터를 불러올 수 없습니다.
             </div>
           ) : (
-            <>
-              {/* 요약 수치 */}
-              <div className={styles.statsRow}>
-                {[
-                  { label: '발화 속도 점수', val: `${scores['발화속도'] ?? '—'}점` },
-                  { label: '음성 명확성 점수', val: `${scores['음성명확성'] ?? '—'}점` },
-                  { label: '유창성·침묵 점수', val: `${scores['유창성침묵'] ?? '—'}점` },
-                  { label: '습관어 점수',    val: `${scores['습관어'] ?? '—'}점` },
-                  { label: '속도 평가',      val: speechRate.label || '—',   color: '#50eba0' },
-                  { label: '분당 음절 수',   val: speechRate.spm != null ? `${Math.round(speechRate.spm)} spm` : '—' },
-                  { label: '습관어 횟수',    val: `${fillers.count}회` },
-                  { label: '더듬음 횟수',    val: `${stutters.count}회` },
-                  { label: '긴 침묵 횟수',   val: `${pauses.count}회` },
-                ].map(s => (
-                  <div className={styles.statCard} key={s.label}>
-                    <span className={styles.statLabel}>{s.label}</span>
-                    <span className={styles.statValue} style={s.color ? { color: s.color } : {}}>{s.val}</span>
-                  </div>
-                ))}
-              </div>
-
-
-              {/* 답변별 발화 속도 (2개 이상일 때) */}
-              {answers.length > 1 && (
-                <div style={{ marginBottom: 20 }}>
-                  <p className={styles.subLabel}>답변별 발화 속도</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {answers.map((ans, i) => {
-                      const spm   = ans.language_analysis?.metrics?.speech_rate?.spm
-                      const label = ans.language_analysis?.metrics?.speech_rate?.label
-                      const color = label === '적절' ? '#50eba0' : label === '빠름' ? '#f07070' : '#f5b942'
-                      return (
-                        <div key={i} style={{
-                          padding: '6px 12px', borderRadius: 8,
-                          background: color + '22', border: `1px solid ${color}`,
-                          fontSize: 13,
-                        }}>
-                          <span style={{ color: '#666' }}>답변 {i + 1}</span>
-                          <span style={{ color, fontWeight: 700, marginLeft: 6 }}>
-                            {spm != null ? `${Math.round(spm)} spm` : '—'} {label ? `(${label})` : ''}
-                          </span>
-                        </div>
-                      )
-                    })}
-                  </div>
+            <div className={styles.statsRow}>
+              {[
+                { label: '발화 속도 점수', val: `${scores['발화속도'] ?? '—'}점` },
+                { label: '음성 명확성 점수', val: `${scores['음성명확성'] ?? '—'}점` },
+                { label: '유창성·침묵 점수', val: `${scores['유창성침묵'] ?? '—'}점` },
+                { label: '습관어 점수',    val: `${scores['습관어'] ?? '—'}점` },
+                { label: '속도 평가',      val: speechRate.label || '—',   color: '#50eba0' },
+                { label: '분당 음절 수',   val: speechRate.spm != null ? `${Math.round(speechRate.spm)} spm` : '—' },
+                { label: '습관어 횟수',    val: `${fillers.count}회` },
+                { label: '더듬음 횟수',    val: `${stutters.count}회` },
+                { label: '긴 침묵 횟수',   val: `${pauses.count}회` },
+              ].map(s => (
+                <div className={styles.statCard} key={s.label}>
+                  <span className={styles.statLabel}>{s.label}</span>
+                  <span className={styles.statValue} style={s.color ? { color: s.color } : {}}>{s.val}</span>
                 </div>
-              )}
-
-              {/* 습관어 빈도 */}
-              {fillers.count > 0 && (
-                <div className={styles.fillerWords}>
-                  <p className={styles.subLabel}>습관어 빈도 (총 {fillers.count}회)</p>
-                  <div className={styles.fillerGrid}>
-                    {fillerWords.map(f => (
-                      <div className={styles.fillerItem} key={f.word}>
-                        <span className={styles.fillerWord}>"{f.word}"</span>
-                        <span className={styles.fillerCount}>{f.count}회</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 습관어·더듬음 감점 구간 — 문장 단위로 묶어 클립 1개 */}
-              {speechDeductions.length > 0 && (
-                <div className={styles.deductionList}>
-                  <p className={styles.subLabel}>습관어·더듬음 구간 (클립 재생 가능)</p>
-                  <div className={styles.clips}>
-                    {groupSpeechEvents(speechDeductions).map((g, i) => (
-                      <AudioClipCard
-                        key={i}
-                        timestamp={g.timestamp}
-                        descs={g.descs}
-                        jobId={jobId}
-                        startSec={Math.max(0, (g.startSec ?? 0) - 0.5)}
-                        endSec={(g.endSec ?? 0) + 1.5}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 긴 침묵 구간 — 타임스탬프만 표시 (무음 구간이라 클립 불필요) */}
-              {pauseDeductions.length > 0 && (
-                <div className={styles.deductionList}>
-                  <p className={styles.subLabel}>긴 침묵 구간</p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {pauseDeductions.map((d, i) => (
-                      <div key={i} style={{
-                        padding: '6px 12px', borderRadius: 8,
-                        background: '#f5f5f5', border: '1px solid #e0e0e0',
-                        fontSize: 13, color: '#555',
-                      }}>
-                        <span style={{ fontWeight: 700, color: '#f5b942', marginRight: 6 }}>
-                          {d.timestamp}
-                        </span>
-                        {d.desc}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 감지된 발화 특징만 근거로 한 분석 */}
-              {deepStatus === 'ready' && deepReport
-                ? <VoiceDeepAnalysis report={deepReport} />
-                : <div style={{ margin: '18px 0' }}><ReportState status={deepStatus} onRetry={loadDeepReport} /></div>
-              }
-
-              {/* 인식된 발화 텍스트 — 화자 2명 이상이면 답변별 Q&A 구조로 표시 */}
-              {(displayTranscript || answers.length > 0) && (
-                <div className={styles.suggestionBox}>
-                  <p className={styles.subLabel}>인식된 발화 텍스트</p>
-
-                  {answers.length > 1 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                      {answers.map((ans, i) => {
-                        const transcript = ans.language_analysis?.raw_data?.transcript || ''
-                        const question   = ans.question || ''
-                        return (
-                          <div key={i}>
-                            {question && (
-                              <div style={{
-                                fontSize: 13, color: '#5BB8F5', fontWeight: 600,
-                                marginBottom: 6, paddingLeft: 4,
-                              }}>
-                                Q. {question}
-                              </div>
-                            )}
-                            <div style={{ borderLeft: '3px solid #50eba0', paddingLeft: 12 }}>
-                              <span style={{ fontSize: 12, fontWeight: 700, color: '#50eba0' }}>
-                                답변 {i + 1} &nbsp;
-                                <span style={{ fontWeight: 400, color: '#aaa' }}>
-                                  [{formatTime(ans.start)} ~ {ans.end != null ? formatTime(ans.end) : '끝'}]
-                                </span>
-                              </span>
-                              <p className={styles.llmText}
-                                 style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, margin: '4px 0 0' }}>
-                                {transcript || '(전사 없음)'}
-                              </p>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ) : (
-                    <p className={styles.llmText} style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>
-                      {displayTranscript}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* 교정 제안 — 항목별 */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {/* 발화속도 — 파랑 */}
-                <div className={styles.suggestionBox} style={{ borderLeftColor: '#5BB8F5', background: '#f0f7ff' }}>
-                  <p className={styles.subLabel} style={{ color: '#5BB8F5' }}>발화속도</p>
-                  <ul style={{ margin: 0, padding: '0 0 0 18px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {speechRateSuggestions.map((s, i) => (
-                      <li key={i} className={styles.llmText} style={{ margin: 0 }}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
-                {/* 말하기 안정성 — 초록 */}
-                <div className={styles.suggestionBox}>
-                  <p className={styles.subLabel} style={{ color: '#50eba0' }}>말하기 안정성</p>
-                  <ul style={{ margin: 0, padding: '0 0 0 18px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {stabilitySuggestions.map((s, i) => (
-                      <li key={i} className={styles.llmText} style={{ margin: 0 }}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </>
+              ))}
+            </div>
           )}
+        </section>
+
+        {/* ── 영상 보기 — 문제 타임라인 표시 ── */}
+        {jobId && (
+          <section className={styles.section} ref={videoSectionRef}>
+            <h3 className={styles.sectionTitle}>
+              <span className={styles.sectionDot} style={{ background: '#5BB8F5' }} />
+              영상 보기
+            </h3>
+            <VideoWithTimeline src={getVideoUrl(jobId)} markers={videoMarkers} videoRef={videoRef} />
+          </section>
+        )}
+
+        {/* ── 질문별 정밀 분석 (음성·비전 타임라인 통합) ── */}
+        <section className={styles.section}>
+          <h3 className={styles.sectionTitle}>
+            <span className={styles.sectionDot} style={{ background: '#5BB8F5' }} />
+            질문별 정밀 분석
+          </h3>
+          {deepStatus === 'ready' && deepReport
+            ? <QuestionAnalysis
+                report={deepReport}
+                jobId={jobId}
+                onJumpToVideo={jumpToVideoTime}
+                expressionDeductions={expressionDeductions}
+                gazeDeductions={gazeDeductions}
+                postureDeductions={postureDeductions}
+                fillers={fillers}
+                stutters={stutters}
+                pauses={pauses}
+                answers={answers}
+                fallbackTranscript={displayTranscript}
+              />
+            : <ReportState status={deepStatus} onRetry={loadDeepReport} />
+          }
         </section>
 
         {/* ── 음성·비전 특징을 합친 최종 면접 태도 리포트 ── */}

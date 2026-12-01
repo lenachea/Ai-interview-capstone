@@ -25,6 +25,7 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import RidgeCV
+from sklearn.neural_network import MLPRegressor
 from xgboost import XGBRegressor
 
 BASE = Path("/workspace/CSM/eval_model")
@@ -73,6 +74,15 @@ def build_models() -> dict:
                 n_estimators=200, max_depth=2, learning_rate=0.05,
                 subsample=0.8, colsample_bytree=0.8, reg_lambda=1.0,
                 random_state=SEED, n_jobs=2, verbosity=0)),
+        ]),
+        # 36개 샘플 / ~55 feature에 비해 파라미터가 훨씬 많으므로
+        # lbfgs(소규모 데이터 권장 solver) + 강한 L2(alpha)로 과적합을 최대한 억제.
+        "MLP(3-layer)": Pipeline([
+            ("impute", SimpleImputer(strategy="median")),
+            ("scale", StandardScaler()),
+            ("model", MLPRegressor(
+                hidden_layer_sizes=(16, 8, 4), activation="relu", solver="lbfgs",
+                alpha=1.0, max_iter=2000, random_state=SEED)),
         ]),
     }
 

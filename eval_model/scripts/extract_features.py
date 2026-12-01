@@ -133,6 +133,7 @@ def extract_posture_features(video_path: Path, sample_fps: float, posture_mod=No
     from vision_features import extract_posture
     record = extract_posture(str(video_path), sample_fps=sample_fps, device="cuda")
     record.pop("_posture_deductions", None)
+    record.pop("_history_len", None)
     return record
 
 

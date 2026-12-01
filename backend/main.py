@@ -25,10 +25,12 @@ import copy
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import uuid
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -472,6 +474,8 @@ def _run_analysis(job_id: str, video_path: Path, filename: str):
         "scores":               overall_scores,
         "frames_count":         frames_count,
     })
+    if status == "completed":
+        threading.Thread(target=_prewarm_deep_report, args=(job_id,), daemon=True).start()
 
 
 # ── 실시간 모의면접 분석 실행 (백그라운드) ────────────────────────────────────
@@ -616,6 +620,8 @@ def _run_realtime_analysis(job_id: str):
         "scores":               overall_scores,
         "frames_count":         frames_count,
     })
+    if status == "completed":
+        threading.Thread(target=_prewarm_deep_report, args=(job_id,), daemon=True).start()
 
 
 # ── 엔드포인트 ────────────────────────────────────────────────────────────────
@@ -819,26 +825,43 @@ def get_deep_report(job_id: str):
     if job.get("status") != "completed":
         raise HTTPException(409, "분석이 아직 완료되지 않았습니다")
 
-    if (job.get("deep_report") or {}).get("report_version") == 4:
-        return job["deep_report"]
+    report = _prepare_deep_report(job_id)
+    if report is None:
+        raise HTTPException(503, "심층 리포트를 생성할 수 없습니다 (API 키/생성 실패)")
+    return report
 
+
+def _prepare_deep_report(job_id: str) -> Optional[dict]:
+    """리포트와 개선 레퍼런스 이미지를 함께 만들고, 둘 다 끝난 뒤 리포트를 반환한다."""
     with _deep_report_locks_guard:
         lock = _deep_report_locks.setdefault(job_id, threading.Lock())
 
     with lock:
-        # 락 대기 중 다른 요청이 먼저 만들어놨을 수 있으니 다시 확인
         db = _load_db()
         job = next((e for e in db if e["job_id"] == job_id), None)
-        if (job.get("deep_report") or {}).get("report_version") == 4:
-            return job["deep_report"]
+        if job is None or job.get("status") != "completed":
+            return None
+        cached = job.get("deep_report")
+        if (cached or {}).get("report_version") != 4:
+            cached = None
 
-        report = generate_deep_report(job)
-        if report is None:
-            raise HTTPException(503, "심층 리포트를 생성할 수 없습니다 (API 키/생성 실패)")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            refs = pool.submit(_ensure_improvement_references, job)
+            report = cached or generate_deep_report(job)
+            refs.result()
 
-        job["deep_report"] = report
-        _upsert(job)
+        if report is not None and cached is None:
+            job["deep_report"] = report
+            _upsert(job)
         return report
+
+
+def _prewarm_deep_report(job_id: str) -> None:
+    try:
+        _prepare_deep_report(job_id)
+        print(f"[DeepReport] 사전 생성 완료: {job_id}")
+    except Exception as e:
+        print(f"[DeepReport] 사전 생성 실패: {job_id} — {e}")
 
 
 @app.get("/history")
@@ -855,6 +878,28 @@ def get_history(authorization: Optional[str] = Header(default=None)):
     else:
         filtered = []                                           # 미인증: 빈 목록
     return sorted(filtered, key=lambda x: x["timestamp"], reverse=True)
+
+
+@app.delete("/history/{job_id}")
+def delete_history(job_id: str, authorization: Optional[str] = Header(default=None)):
+    """분석 기록과 작업 파일(영상 등)을 삭제한다. 본인 기록만, admin은 전체."""
+    user = _get_current_user(authorization)
+    if not user:
+        raise HTTPException(401, "로그인이 필요합니다")
+    with _db_lock:
+        db = _load_db()
+        entry = next((e for e in db if e["job_id"] == job_id), None)
+        if entry is None:
+            raise HTTPException(404, "기록을 찾을 수 없습니다")
+        if user.get("role") != "admin" and entry.get("username") != user["sub"]:
+            raise HTTPException(403, "본인의 기록만 삭제할 수 있습니다")
+        if entry.get("status") == "processing":
+            raise HTTPException(409, "분석 중인 기록은 삭제할 수 없습니다")
+        _save_db([e for e in db if e["job_id"] != job_id])
+    job_dir = (JOBS_DIR / job_id).resolve()
+    if job_dir.parent == JOBS_DIR.resolve() and job_dir.is_dir():
+        shutil.rmtree(job_dir, ignore_errors=True)
+    return {"deleted": job_id}
 
 
 @app.get("/compare/{job_id}")
@@ -941,6 +986,13 @@ def _resolve_video_path(job_id: str) -> Path:
     raise HTTPException(404, "영상 파일을 찾을 수 없습니다")
 
 
+@app.get("/video/{job_id}")
+def serve_video(job_id: str):
+    """업로드(/analyze)/실시간(/realtime) 영상 모두 원본 그대로 스트리밍합니다 (다시보기용)."""
+    video_path = _resolve_video_path(job_id)
+    return FileResponse(str(video_path))
+
+
 def _extract_frame_jpeg(video_path: Path, t: float) -> bytes:
     """영상의 t초 지점 프레임 하나를 JPEG bytes로 추출합니다."""
     proc = subprocess.run(
@@ -1011,6 +1063,32 @@ def _representative_problem_times(job: dict, group: str) -> list[float]:
         if len(selected) == 2:
             break
     return selected
+
+
+def _build_improvement_reference(job: dict, group: str) -> Optional[Path]:
+    times = _representative_problem_times(job, group)
+    if not times:
+        return None
+    video_path = _resolve_video_path(job["job_id"])
+    if not video_path.exists():
+        return None
+    return get_corrected_reference(
+        JOBS_DIR / job["job_id"],
+        group,
+        times,
+        get_frames=lambda: [_extract_frame_jpeg(video_path, time) for time in times],
+    )
+
+
+def _ensure_improvement_references(job: dict) -> None:
+    """표정·시선·자세 개선 이미지를 병렬로 만든다. 이미 있는 이미지는 캐시를 그대로 쓴다."""
+    groups = [g for g in CORRECTION_GROUPS if _representative_problem_times(job, g)]
+    if not groups:
+        return
+    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+        for group, path in zip(groups, pool.map(lambda g: _build_improvement_reference(job, g), groups)):
+            if path is None:
+                print(f"[Corrected] {job['job_id']} {group} 개선 이미지 없음")
 
 
 @app.get("/improvement-reference/{job_id}/{group}")

@@ -87,6 +87,15 @@ export async function getHistory() {
   return res.json()
 }
 
+export async function deleteHistory(jobId) {
+  const res = await fetch(`${BASE}/history/${jobId}`, { method: 'DELETE', headers: authHeader() })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || `기록 삭제 실패 (${res.status})`)
+  }
+  return res.json()
+}
+
 // ── 실시간 모의면접 ──────────────────────────────────────────────────────────
 
 export async function getRealtimeQuestions() {
@@ -120,6 +129,10 @@ export async function finishRealtimeInterview(jobId, videoBlob, timestamps) {
 
 export function getRealtimeVideoUrl(jobId) {
   return `${BASE}/realtime/${jobId}/video`
+}
+
+export function getVideoUrl(jobId) {
+  return `${BASE}/video/${jobId}`
 }
 
 export async function compareRealtimeResults(jobId) {

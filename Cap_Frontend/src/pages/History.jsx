@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import AppLogo from '../components/AppLogo'
 import styles from '../styles/History.module.css'
-import { getHistory, compareResults, compareRealtimeResults } from '../lib/api'
+import { getHistory, deleteHistory, compareResults, compareRealtimeResults } from '../lib/api'
 
-const TYPE_LABELS = {
-  realtime: '실시간 모의면접',
-  practice: '실전연습',
+const TABS = [
+  { key: 'interview', label: '실시간 모의면접 · 영상 분석' },
+  { key: 'practice',  label: '실전연습' },
+]
+
+function recordTab(record) {
+  return record.videotype === 'practice' ? 'practice' : 'interview'
 }
 
 function getGrade(score) {
@@ -40,6 +44,14 @@ export default function History() {
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
   const [openingId, setOpeningId] = useState(null)
+  const [selectMode, setSelectMode] = useState(false)
+  const [selected, setSelected]     = useState(() => new Set())
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting]     = useState(false)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = TABS.some(t => t.key === searchParams.get('tab')) ? searchParams.get('tab') : 'interview'
+  const visible = records.filter(r => recordTab(r) === tab)
+  const allSelected = visible.length > 0 && visible.every(r => selected.has(r.job_id))
 
   useEffect(() => {
     getHistory()
@@ -47,6 +59,31 @@ export default function History() {
       .catch(() => setError('기록을 불러오지 못했습니다. 백엔드 서버 상태를 확인해주세요.'))
       .finally(() => setLoading(false))
   }, [])
+
+  function exitSelectMode() {
+    setSelectMode(false)
+    setSelected(new Set())
+    setConfirming(false)
+  }
+
+  function changeTab(key) {
+    exitSelectMode()
+    setSearchParams({ tab: key }, { replace: true })
+  }
+
+  function toggle(jobId) {
+    setConfirming(false)
+    setSelected(prev => {
+      const next = new Set(prev)
+      next.has(jobId) ? next.delete(jobId) : next.add(jobId)
+      return next
+    })
+  }
+
+  function toggleAll() {
+    setConfirming(false)
+    setSelected(allSelected ? new Set() : new Set(visible.map(r => r.job_id)))
+  }
 
   async function openRecord(record) {
     if (openingId) return
@@ -62,6 +99,30 @@ export default function History() {
     }
   }
 
+  async function removeSelected() {
+    setDeleting(true)
+    setError('')
+    const removed = []
+    const failed = []
+    for (const jobId of selected) {
+      try {
+        await deleteHistory(jobId)
+        removed.push(jobId)
+      } catch (e) {
+        failed.push(e.message)
+      }
+    }
+    setRecords(prev => prev.filter(r => !removed.includes(r.job_id)))
+    setDeleting(false)
+    if (failed.length) {
+      setError(`${failed.length}개 기록을 삭제하지 못했습니다: ${failed[0]}`)
+      setSelected(prev => new Set([...prev].filter(id => !removed.includes(id))))
+      setConfirming(false)
+    } else {
+      exitSelectMode()
+    }
+  }
+
   return (
     <div className={styles.container}>
       <AppLogo />
@@ -74,27 +135,89 @@ export default function History() {
         {loading && <p className={styles.hint}>불러오는 중...</p>}
         {error && <p className={styles.error}>{error}</p>}
 
-        {!loading && !error && records.length === 0 && (
-          <p className={styles.hint}>아직 완료된 분석 기록이 없습니다.</p>
+        <div className={styles.tabs} role="tablist">
+          {TABS.map(t => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
+              className={`${styles.tab} ${tab === t.key ? styles.tabActive : ''}`}
+              onClick={() => changeTab(t.key)}
+              disabled={deleting}
+            >
+              {t.label}
+              <span className={styles.tabCount}>{records.filter(r => recordTab(r) === t.key).length}</span>
+            </button>
+          ))}
+        </div>
+
+        {visible.length > 0 && (
+          <div className={styles.toolbar}>
+            {!selectMode ? (
+              <button className={styles.toolBtn} onClick={() => setSelectMode(true)} disabled={openingId != null}>
+                선택
+              </button>
+            ) : confirming ? (
+              <>
+                <span className={styles.confirmText}>
+                  선택한 {selected.size}개 기록을 삭제할까요? 영상 파일까지 지워지고 되돌릴 수 없어요.
+                </span>
+                <button className={styles.dangerBtn} onClick={removeSelected} disabled={deleting}>
+                  {deleting ? '삭제 중...' : '삭제'}
+                </button>
+                <button className={styles.toolBtn} onClick={() => setConfirming(false)} disabled={deleting}>
+                  취소
+                </button>
+              </>
+            ) : (
+              <>
+                <button className={styles.toolBtn} onClick={toggleAll}>
+                  {allSelected ? '전체 해제' : '전체 선택'}
+                </button>
+                <span className={styles.selectedCount}>{selected.size}개 선택됨</span>
+                <button
+                  className={styles.dangerBtn}
+                  onClick={() => setConfirming(true)}
+                  disabled={selected.size === 0}
+                >
+                  삭제
+                </button>
+                <button className={styles.toolBtn} onClick={exitSelectMode}>
+                  취소
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {!loading && !error && visible.length === 0 && (
+          <p className={styles.hint}>아직 완료된 {TABS.find(t => t.key === tab).label} 기록이 없습니다.</p>
         )}
 
         <div className={styles.list}>
-          {records.map((r) => {
+          {visible.map((r) => {
             const avg = avgScore(r.scores)
             const grade = getGrade(avg)
+            const isSelected = selected.has(r.job_id)
             return (
               <button
                 key={r.job_id}
-                className={styles.card}
-                onClick={() => openRecord(r)}
-                disabled={openingId != null}
+                className={`${styles.card} ${isSelected ? styles.cardSelected : ''}`}
+                onClick={() => (selectMode ? toggle(r.job_id) : openRecord(r))}
+                disabled={openingId != null || deleting}
+                aria-pressed={selectMode ? isSelected : undefined}
               >
+                {selectMode && (
+                  <span className={`${styles.checkbox} ${isSelected ? styles.checkboxOn : ''}`} aria-hidden="true">
+                    {isSelected ? '✓' : ''}
+                  </span>
+                )}
                 <div className={styles.cardMain}>
                   <span className={styles.cardFilename}>{r.filename || '모의면접'}</span>
                   <span className={styles.cardMeta}>
                     {r.category && <span className={styles.cardTag}>{r.category}</span>}
-                    {r.videotype && (
-                      <span className={styles.cardTag}>{TYPE_LABELS[r.videotype] || r.videotype}</span>
+                    {tab === 'interview' && (
+                      <span className={styles.cardTag}>{r.videotype === 'realtime' ? '실시간 모의면접' : '영상 분석'}</span>
                     )}
                     <span className={styles.cardDate}>{formatDate(r.timestamp)}</span>
                   </span>

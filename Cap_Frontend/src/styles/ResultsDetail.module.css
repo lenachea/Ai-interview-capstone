@@ -51,7 +51,7 @@
 }
 
 .leftTitle {
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
   color: var(--color-text);
 }
@@ -67,13 +67,13 @@
 }
 
 .avgScore {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
   color: var(--color-text);
 }
 
 .avgGrade {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -96,7 +96,7 @@
 }
 
 .scoreLabel {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--color-text);
   white-space: nowrap;
@@ -115,14 +115,14 @@
 }
 
 .scoreNum {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-text);
   text-align: right;
 }
 
 .scoreGrade {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -188,7 +188,7 @@
 
 
 .rightTitle {
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
   color: var(--color-text);
   padding-bottom: 4px;
@@ -207,7 +207,7 @@
 }
 
 .sectionTitle {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--color-text);
   display: flex;
@@ -240,13 +240,13 @@
 }
 
 .statLabel {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-light);
   font-weight: 500;
 }
 
 .statValue {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--color-text);
 }
@@ -259,7 +259,7 @@
 }
 
 .subLabel {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text-light);
   text-transform: uppercase;
@@ -274,7 +274,7 @@
   gap: 10px;
 }
 
-.emotionLabel { font-size: 13px; color: var(--color-text); }
+.emotionLabel { font-size: 14px; color: var(--color-text); }
 
 .emotionTrack {
   height: 8px;
@@ -290,7 +290,7 @@
 }
 
 .emotionPct {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-text-light);
   text-align: right;
 }
@@ -310,7 +310,7 @@
 }
 
 .timestamp {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-blue);
   background: var(--color-accent-light-blue);
@@ -351,9 +351,9 @@
 
 .audioClip svg { width: 38px; height: 18px; }
 
-.audioLabel { font-size: 11px; color: var(--color-text-light); white-space: nowrap; }
+.audioLabel { font-size: 12px; color: var(--color-text-light); white-space: nowrap; }
 
-.clipDesc { font-size: 13px; color: var(--color-text); flex: 1; min-width: 120px; }
+.clipDesc { font-size: 14px; color: var(--color-text); flex: 1; min-width: 120px; }
 
 /* 교정 제안 */
 .suggestionBox {
@@ -393,7 +393,7 @@
   line-height: 1.6;
 }
 
-.llmText { font-size: 14px; color: var(--color-text); line-height: 1.7; }
+.llmText { font-size: 15px; color: var(--color-text); line-height: 1.7; }
 
 /* 습관어 */
 .fillerWords { display: flex; flex-direction: column; gap: 8px; }
@@ -409,9 +409,9 @@
   padding: 5px 12px;
 }
 
-.fillerWord { font-size: 14px; font-weight: 600; color: var(--color-text); }
+.fillerWord { font-size: 15px; font-weight: 600; color: var(--color-text); }
 
-.fillerCount { font-size: 12px; color: var(--color-green); font-weight: 600; }
+.fillerCount { font-size: 13px; color: var(--color-green); font-weight: 600; }
 
 /* ── 인쇄(PDF) 스타일 ────────────────────────────────────────────── */
 @media print {
